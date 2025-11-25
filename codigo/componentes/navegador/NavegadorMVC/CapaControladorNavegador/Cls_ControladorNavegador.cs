@@ -61,152 +61,221 @@ namespace Capa_Controlador_Navegador
         // Creacion de Metodo: Asignar Alias Original, generación de Textboxes antes de las modificaciones
         //Modificación de metodo: Validación de tipo de campo para cada dato
         //Modificacion de metodo: se agrego parametro para etiquetas personalizadas por el usuario. Hecho por: Kenph Luna 10/10/2025
-        public bool AsignarAlias(string[] sAlias, Control contenedor, int iStartX, int iStartY,
-                          int iMaxPorFila = 3, string[] sEtiquetasPersonalizadas = null)
+        public bool AsignarAlias(string[] sAlias, Control contenedor, int iStartX, int iStartY, int iMaxPorFila = 3, string[] sEtiquetasPersonalizadas = null)
         {
-            // Validaciones básicas
+            // Validar tabla
             if (!dao.ExisteTabla(sAlias[0]))
             {
                 MessageBox.Show($"La tabla '{sAlias[0]}' no existe en la base de datos.");
                 return false;
             }
+
+            // Validar columnas
             if (!ValidarColumnas(sAlias[0], sAlias.Skip(1).ToArray(), out List<string> columnasBD))
                 return false;
 
+            // Obtener tipos de columnas
             string sNombreTabla = sAlias[0];
             Dictionary<string, string> dTiposColumnas;
-            try { dTiposColumnas = dao.ObtenerTiposDeColumnas(sNombreTabla); }
+            try
+            {
+                dTiposColumnas = dao.ObtenerTiposDeColumnas(sNombreTabla);
+            }
             catch (Exception ex)
             {
                 MessageBox.Show(ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
 
+            // Validar etiquetas personalizadas
             if (sEtiquetasPersonalizadas != null && sEtiquetasPersonalizadas.Length != sAlias.Length - 1)
             {
-                MessageBox.Show("El número de etiquetas personalizadas no coincide con el número de campos.",
-                                "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("El número de etiquetas personalizadas no coincide con el número de campos.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
 
-            // --- Configuración base de posicionamiento ---
-            int x = iStartX;
-            int y = iStartY;
-            int margenX = 400; // separación horizontal
-            int margenY = 45;  // separación vertical
-            int contadorColumna = 0;
+            // margenes de posición base
+            int iMargenSuperior = 10;
+            int iPosicionInicioY = iStartY;
+
+            // Buscar FlowLayoutPanel o botones
+            FlowLayoutPanel panelBotones = contenedor.Controls
+                .OfType<FlowLayoutPanel>()
+                .FirstOrDefault(p => p.Name.Equals("flowLayoutPanel1", StringComparison.OrdinalIgnoreCase));
+
+            if (panelBotones != null)
+            {
+                iPosicionInicioY = panelBotones.Bottom + iMargenSuperior;
+            }
+            else
+            {
+                var botones = contenedor.Controls.OfType<Button>()
+                    .Where(b => b.Name.StartsWith("Btn_"))
+                    .ToList();
+
+                if (botones.Any())
+                {
+                    iPosicionInicioY = botones.Max(b => b.Bottom) + iMargenSuperior;
+                }
+            }
+
+            // Buscar DataGridView
+            DataGridView dgv = contenedor.Controls.OfType<DataGridView>().FirstOrDefault();
+
+            int iCreados = 0;
+            List<Label> lLabels = new List<Label>();
+            List<Control> lControles = new List<Control>();
+
+            int iFila = 0;
+            int iColumna = 0;
+
+            // Medidas por control
+            int anchoColumna = 320;
+            int altoFila = 50;
 
             for (int i = 1; i < sAlias.Length; i++)
             {
-                string campo = sAlias[i];
+                string sCampo = sAlias[i];
 
-                // Etiqueta personalizada o nombre limpio
-                string textoLabel =
-                    (sEtiquetasPersonalizadas != null && (i - 1) < sEtiquetasPersonalizadas.Length
-                     && !string.IsNullOrWhiteSpace(sEtiquetasPersonalizadas[i - 1]))
-                    ? sEtiquetasPersonalizadas[i - 1]
-                    : campo.Replace("Cmp_", "").Replace("Pk_", "").Replace("Fk_", "");
+                // Determinar el texto del Label
+                string sTextoLabel;
+                if (sEtiquetasPersonalizadas != null &&
+                    (i - 1) < sEtiquetasPersonalizadas.Length &&
+                    !string.IsNullOrWhiteSpace(sEtiquetasPersonalizadas[i - 1]))
+                {
+                    sTextoLabel = sEtiquetasPersonalizadas[i - 1];
+                }
+                else
+                {
+                    sTextoLabel = sCampo.Replace("Cmp_", "").Replace("Pk_", "").Replace("Fk_", "");
+                    sTextoLabel = char.ToUpper(sTextoLabel[0]) + sTextoLabel.Substring(1);
+                }
 
-                if (!string.IsNullOrEmpty(textoLabel))
-                    textoLabel = char.ToUpper(textoLabel[0]) + textoLabel.Substring(1);
+                // Calcular posición base
+                int iPosX = iStartX + (iColumna * anchoColumna);
+                int iPosY = iPosicionInicioY + (iFila * altoFila);
 
                 // Crear Label
                 Label lbl = new Label
                 {
-                    Text = $"{textoLabel}:",
                     Font = new Font("Rockwell", 10, FontStyle.Bold),
+                    Text = $"{sTextoLabel}:",
                     AutoSize = true,
-                    Location = new Point(x, y + 5)
+                    Location = new Point(iPosX, iPosY + 5)
                 };
 
-                // Crear control según tipo
-                string tipo = dTiposColumnas.ContainsKey(campo) ? dTiposColumnas[campo] : "varchar";
-                Control control;
+                Size textSize = TextRenderer.MeasureText(lbl.Text, lbl.Font);
+                int iControlX = lbl.Location.X + textSize.Width + 10;
 
-                if (tipo.Contains("date"))
+                // Si el label es muy largo y se sale de la columna
+                if (iControlX + 150 > iPosX + anchoColumna)
                 {
-                    control = new DateTimePicker
+                    iColumna = 0;
+                    iFila++;
+                    iPosX = iStartX;
+                    iPosY = iPosicionInicioY + (iFila * altoFila);
+                    lbl.Location = new Point(iPosX, iPosY + 5);
+                    iControlX = lbl.Location.X + textSize.Width + 10;
+                }
+
+                // Detectar tipo de dato
+                string sTipoDato = dTiposColumnas.ContainsKey(sCampo) ? dTiposColumnas[sCampo] : "varchar";
+                Control cControlGenerado;
+
+                // Crear control según tipo de dato
+                if (sTipoDato.Contains("date"))
+                {
+                    cControlGenerado = new DateTimePicker
                     {
-                        Name = "Dtp_" + campo,
+                        Name = "Dtp_" + sCampo,
                         Font = new Font("Rockwell", 10, FontStyle.Regular),
+                        Width = 150,
                         Format = DateTimePickerFormat.Short,
-                        Width = 200,
-                        Location = new Point(x + 180, y)
+                        Location = new Point(iControlX, iPosY)
                     };
                 }
-                else if (tipo.Contains("bit") || tipo.Contains("tinyint"))
+                else if (sTipoDato.Contains("bit") || sTipoDato.Contains("tinyint"))
                 {
-                    control = new CheckBox
+                    cControlGenerado = new CheckBox
                     {
-                        Name = "Chk_" + campo,
+                        Name = "Chk_" + sCampo,
                         Font = new Font("Rockwell", 10, FontStyle.Regular),
                         AutoSize = true,
-                        Location = new Point(x + 180, y + 5)
+                        Location = new Point(iControlX, iPosY)
                     };
                 }
                 else
                 {
-                    // Usamos ComboBox genérico para mantener compatibilidad con tus métodos
-                    var cbo = new ComboBox
+                    ComboBox cbo = new ComboBox
                     {
-                        Name = "Cbo_" + campo,
+                        Name = "Cbo_" + sCampo,
                         Font = new Font("Rockwell", 10, FontStyle.Regular),
-                        Width = 200,
-                        Location = new Point(x + 180, y)
+                        Width = 150,
+                        Location = new Point(iControlX, iPosY)
                     };
 
                     try
                     {
-                        List<string> items = sentencias.ObtenerValoresColumna(sNombreTabla, campo);
-                        cbo.Items.AddRange(items.ToArray());
+                        List<string> lItems = sentencias.ObtenerValoresColumna(sNombreTabla, sCampo);
+                        cbo.Items.AddRange(lItems.ToArray());
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show($"Error al cargar {campo}: {ex.Message}", "Advertencia",
+                        MessageBox.Show($"Error al cargar {sCampo}: {ex.Message}", "Advertencia",
                                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
 
                     // Bloquear PK (primer campo)
-                    if (i == 1)
+                    if (iCreados == 0)
                     {
                         cbo.SelectedIndexChanged += (s, e) =>
                         {
-                            if (cbo.SelectedIndex >= 0) cbo.Enabled = false;
+                            if (cbo.SelectedIndex >= 0)
+                                cbo.Enabled = false;
                         };
                     }
 
-                    control = cbo;
+                    cControlGenerado = cbo;
                 }
 
-                // Agregar controles directamente al contenedor
-                contenedor.Controls.Add(lbl);
-                contenedor.Controls.Add(control);
+                // Agregar a listas
+                lLabels.Add(lbl);
+                lControles.Add(cControlGenerado);
+                iCreados++;
 
-                // Posicionar siguiente par
-                contadorColumna++;
-                if (contadorColumna >= iMaxPorFila)
+                // Ajustar posiciones
+                iColumna++;
+                if (iColumna >= iMaxPorFila)
                 {
-                    contadorColumna = 0;
-                    x = iStartX;
-                    y += margenY;
-                }
-                else
-                {
-                    x += margenX;
+                    iColumna = 0;
+                    iFila++;
                 }
             }
 
-            // Ajustar tamaño del formulario si es necesario
-            int limiteInferior = y + 100;
-            if (limiteInferior > contenedor.Height && contenedor is Form f)
+            //determina hasta donde llegan los controles
+            int iAlturaTotal = iPosicionInicioY + (iFila * altoFila) + altoFila + iMargenSuperior;
+
+            //empuja el dgv hacia abajo de ser necesario
+            if (dgv != null)
             {
-                f.AutoScroll = true;
-                f.Height = limiteInferior;
+                int nuevaPosY = iAlturaTotal;
+                dgv.Top = nuevaPosY;
+
+                // Ajustar tamaño del formulario si es necesario
+                int limiteInferior = dgv.Bottom + 40;
+                if (limiteInferior > contenedor.Height)
+                {
+                    contenedor.Height = limiteInferior;
+                }
             }
 
-            return true;
-        }
+            // Agregar controles al contenedor
+            
+            foreach (var lbl in lLabels) contenedor.Controls.Add(lbl);
+            foreach (var ctrl in lControles) contenedor.Controls.Add(ctrl);
 
+            return iCreados > 0;
+        }
 
         //================ Pedro Ibañez ===================================
         //=============== Metodo que bloquea el pk========================
